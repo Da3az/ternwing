@@ -1,0 +1,25 @@
+[package]
+name = "tern"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+description = "A very lightweight terminal AI coding agent"
+license = "MIT"
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+# Byte-index string slicing panics on multi-byte characters (seen in Forgecode, zerostack, Goose).
+string_slice = "deny"
+unwrap_used = "deny"
+expect_used = "warn"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
