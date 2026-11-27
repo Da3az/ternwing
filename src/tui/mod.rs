@@ -82,7 +82,10 @@ struct App {
 }
 
 pub async fn run(agent: Agent, mut events: mpsc::UnboundedReceiver<Event>, resumed: bool) -> i32 {
-    let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
+    let (w, h) = crossterm::terminal::size()
+        .ok()
+        .filter(|&(w, h)| w > 0 && h > 0)
+        .unwrap_or((80, 24));
     let mut app = App {
         model: agent.client.model().to_string(),
         mode: agent.perms.lock().map(|p| p.mode).unwrap_or(Mode::Ask),
@@ -382,8 +385,8 @@ impl App {
     fn on_term(&mut self, ev: TermEvent) {
         match ev {
             TermEvent::Resize(w, h) => {
-                self.width = w as usize;
-                self.height = h as usize;
+                self.width = if w > 0 { w as usize } else { 80 };
+                self.height = if h > 0 { h as usize } else { 24 };
                 self.renderer.invalidate();
             }
             TermEvent::Paste(text) => {
@@ -603,6 +606,7 @@ impl App {
                 self.flush_partial();
                 self.md = Markdown::default();
                 self.text_started = false;
+                self.reasoning = 0;
             }
             Event::ToolStart { name, detail } => {
                 self.commit_tool_header(&name, &detail);

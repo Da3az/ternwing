@@ -615,24 +615,26 @@ impl Agent {
         count
     }
 
-    /// Step 2: summarise everything before the last two turns (never the current turn).
+    /// Step 2: summarise older turns. Prefers keeping the last two turns verbatim, falls
+    /// back to keeping only the current one. Never re-summarises a lone summary.
     async fn summarize(&mut self, cancel: &Cancel) -> Result<(), String> {
         let n = self.turn_starts.len();
-        let split = match n {
-            0 => 0,
-            1 => self.turn_starts[0],
-            _ if self.turn_starts[n - 2] > 1 => self.turn_starts[n - 2],
-            _ => self.turn_starts[n - 1],
+        let candidates = [n.checked_sub(2), n.checked_sub(1)];
+        let has_unsummarized = |split: usize| {
+            self.messages
+                .iter()
+                .take(split)
+                .skip(1)
+                .any(|m| !m.text().starts_with(SUMMARY_MARK))
         };
-        let has_unsummarized = self
-            .messages
+        let split = candidates
             .iter()
-            .take(split)
-            .skip(1)
-            .any(|m| !m.text().starts_with(SUMMARY_MARK));
-        if split <= 1 || !has_unsummarized {
+            .flatten()
+            .map(|&i| self.turn_starts[i])
+            .find(|&s| s > 1 && has_unsummarized(s));
+        let Some(split) = split else {
             return Err("context window is full and nothing older can be compacted; start a new session (/clear) or raise context_window".into());
-        }
+        };
         self.emit(Event::Notice("context: summarizing older turns…".into()));
 
         let mut transcript = String::new();

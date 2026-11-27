@@ -49,9 +49,18 @@ fn print_event(ev: Event, json: bool) {
             let _ = writeln!(err, "● {name} {}", crate::util::head_chars(&detail, 120));
         }
         Event::ToolEnd {
-            summary, is_error, ..
+            name,
+            detail,
+            summary,
+            is_error,
+            ..
         } => {
-            let _ = writeln!(err, "  {} {summary}", if is_error { "✗" } else { "⎿" });
+            if is_error {
+                let detail = crate::util::head_chars(&detail, 120);
+                let _ = writeln!(err, "  ✗ {name} {detail}: {summary}");
+            } else {
+                let _ = writeln!(err, "  ⎿ {summary}");
+            }
         }
         Event::Ask {
             tool,
