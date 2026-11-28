@@ -71,8 +71,8 @@ key is set.
 - With no LLM files at all, `TERN_BASE_URL=http://localhost:11434/v1 TERN_MODEL=qwen3 tern`
   works on its own.
 
-Project instructions are read from `AGENTS.md` (or `CLAUDE.md`) in the working directory and
-`~/.config/tern/AGENTS.md`.
+Instructions are read from `~/.config/tern/AGENTS.md` (your global rules; a symlink to another
+file works) and from `AGENTS.md` (or `CLAUDE.md`) in the working directory.
 
 ## Use
 
@@ -92,6 +92,12 @@ Commands: `/undo` `/redo` `/rewind [N]` `/context` `/prompt` `/compact` `/mode` 
 
 ## Permissions
 
+- Outside the working directory, reads ask too in every mode except `allow-all`. That covers
+  `read`/`grep`/`glob` paths and shell commands naming a path outside (`/…`, `~`, `$HOME`,
+  `..`, `cd`, redirects). Folders listed in `read_paths` are exempt. Answering "always" to a
+  `read` prompt allows that folder for the session; shell commands outside ask every time.
+  The check can't see paths built at runtime or written inside scripts (`python3 - <<EOF`), but
+  those commands aren't read-only, so they ask anyway in `ask`/`auto-edit`.
 - `ask` (default): reads and read-only shell commands run; edits and other commands ask.
 - `auto-edit`: edits inside the working directory also run without asking.
 - `auto`: everything runs, except destructive commands (`rm -rf`, `sudo`, `git push --force`,

@@ -205,7 +205,16 @@ pub fn build_agent(
         checkpoints: Arc::new(Mutex::new(checkpoint::Checkpoints::new(&session.id, cwd))),
         spill_dir: paths::spill_dir().join(&session.id),
     });
-    let perms = Arc::new(Mutex::new(Permissions::new(mode, cfg.permissions.clone())));
+    let read_paths = cfg
+        .read_paths
+        .iter()
+        .map(|p| permissions::expand_path(cwd, p))
+        .collect();
+    let perms = Arc::new(Mutex::new(Permissions::new(
+        mode,
+        cfg.permissions.clone(),
+        read_paths,
+    )));
     Ok(Agent::new(
         AgentParts {
             client,
@@ -216,7 +225,7 @@ pub fn build_agent(
             events,
             interactive,
         },
-        prompt::main_prompt(cwd),
+        prompt::main_prompt(cwd, cfg.max_instruction_chars),
         replayed,
     ))
 }

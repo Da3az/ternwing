@@ -187,7 +187,16 @@ pub fn permission_request<'a>(
     cwd: &Path,
 ) -> Result<Request<'a>, String> {
     match name {
-        "read" | "grep" | "glob" | "task" => Ok(Request::Read),
+        "read" => Ok(Request::Read {
+            paths: vec![crate::permissions::expand_path(cwd, str_arg(args, "path")?)],
+        }),
+        "grep" | "glob" => Ok(Request::Read {
+            paths: vec![crate::permissions::expand_path(
+                cwd,
+                args.get("path").and_then(Value::as_str).unwrap_or("."),
+            )],
+        }),
+        "task" => Ok(Request::Read { paths: Vec::new() }),
         "write" | "edit" => Ok(Request::Write {
             path: crate::util::resolve(cwd, str_arg(args, "path")?),
         }),

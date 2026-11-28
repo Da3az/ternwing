@@ -4,7 +4,7 @@
 //! Destructive bash commands and writes outside the workspace always ask unless an
 //! explicit config rule matches them. Unparseable shell (command substitution etc.) asks.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -61,32 +61,162 @@ pub struct Rule {
 
 /// What a tool call wants to do, as seen by the permission system.
 pub enum Request<'a> {
-    Read,
-    Write { path: std::path::PathBuf },
-    Bash { command: &'a str },
+    /// Paths the tool will read (empty for tools that read nothing by path).
+    Read {
+        paths: Vec<std::path::PathBuf>,
+    },
+    Write {
+        path: std::path::PathBuf,
+    },
+    Bash {
+        command: &'a str,
+    },
 }
 
 pub struct Permissions {
     pub mode: Mode,
     rules: Vec<Rule>,
     session: Vec<Rule>,
+    /// Folders outside the workspace that may be read without asking.
+    read_paths: Vec<PathBuf>,
+}
+
+/// Device files that are never a privacy or safety concern.
+const HARMLESS_PATHS: [&str; 6] = [
+    "/dev/null",
+    "/dev/stdin",
+    "/dev/stdout",
+    "/dev/stderr",
+    "/dev/tty",
+    "/dev/zero",
+];
+
+pub fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Expands `~`, `$HOME`, `${HOME}` and resolves against `cwd`, lexically.
+pub fn expand_path(cwd: &Path, word: &str) -> PathBuf {
+    let home = home_dir();
+    for prefix in ["~", "$HOME", "${HOME}"] {
+        if let Some(rest) = word.strip_prefix(prefix)
+            && (rest.is_empty() || rest.starts_with('/'))
+            && let Some(h) = &home
+        {
+            return crate::util::normalize(&h.join(rest.trim_start_matches('/')));
+        }
+    }
+    crate::util::resolve(cwd, word)
+}
+
+/// Shell words that name a path which may leave the workspace.
+fn path_like(word: &str) -> Option<&str> {
+    let w = match word.split_once('=') {
+        Some((flag, value)) if flag.starts_with('-') => value,
+        _ => word,
+    };
+    let escapes = w == ".." || w.starts_with("../") || w.contains("/../") || w.ends_with("/..");
+    let rooted = w.starts_with('/')
+        || w.starts_with('~')
+        || w.starts_with("$HOME")
+        || w.starts_with("${HOME}");
+    (escapes || rooted).then_some(w)
 }
 
 impl Permissions {
-    pub fn new(mode: Mode, rules: Vec<Rule>) -> Permissions {
+    pub fn new(mode: Mode, rules: Vec<Rule>, read_paths: Vec<PathBuf>) -> Permissions {
         Permissions {
             mode,
             rules,
             session: Vec::new(),
+            read_paths,
         }
     }
 
     pub fn decide(&self, tool: &str, req: &Request<'_>, workspace: &Path) -> Action {
         match req {
-            Request::Read => Action::Allow,
+            Request::Read { paths } => self.decide_read(tool, paths, workspace),
             Request::Write { path } => self.decide_write(tool, path, workspace),
-            Request::Bash { command } => self.decide_bash(command),
+            Request::Bash { command } => self.decide_bash(command, workspace),
         }
+    }
+
+    /// True when `path` is outside the workspace and the `read_paths` allowlist.
+    fn is_outside(&self, path: &Path, workspace: &Path) -> bool {
+        !(path.starts_with(workspace)
+            || self.read_paths.iter().any(|r| path.starts_with(r))
+            || HARMLESS_PATHS.iter().any(|h| path == Path::new(h)))
+    }
+
+    fn decide_read(&self, tool: &str, paths: &[PathBuf], workspace: &Path) -> Action {
+        let mut worst = Action::Allow;
+        for path in paths {
+            let a = if let Some(a) = self.rule_for(tool, &path.display().to_string()) {
+                a
+            } else if self.mode != Mode::AllowAll
+                && self.is_outside(path, workspace)
+                && !self.session_allows(tool, &path.display().to_string())
+            {
+                Action::Ask
+            } else {
+                Action::Allow
+            };
+            worst = worst.max(a);
+        }
+        worst
+    }
+
+    /// Paths a simple command names that fall outside the workspace.
+    fn outside_paths(&self, cmd: &SimpleCommand, workspace: &Path) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        let first = cmd.words.first().map(String::as_str).unwrap_or("");
+        // The first positional argument of these is a pattern or script, not a path.
+        let skip_pattern = matches!(
+            first,
+            "grep"
+                | "egrep"
+                | "fgrep"
+                | "rg"
+                | "ag"
+                | "sed"
+                | "awk"
+                | "gawk"
+                | "jq"
+                | "echo"
+                | "printf"
+        );
+        let mut skipped = false;
+        let mut words: Vec<&str> = Vec::new();
+        for w in cmd.words.iter().skip(1) {
+            if skip_pattern && !skipped && !w.starts_with('-') {
+                skipped = true;
+                continue;
+            }
+            words.push(w);
+        }
+        if first == "cd" && words.is_empty() {
+            words.push("~");
+        }
+        let cd_relative = first == "cd";
+        for w in words
+            .into_iter()
+            .chain(cmd.redirects.iter().map(String::as_str))
+        {
+            let candidate = if cd_relative && !w.starts_with('-') {
+                Some(w)
+            } else {
+                path_like(w)
+            };
+            if let Some(p) = candidate {
+                let path = expand_path(workspace, p);
+                if self.is_outside(&path, workspace) {
+                    out.push(path);
+                }
+            }
+        }
+        out
     }
 
     /// Adds a session-scoped allow rule and returns a description of it.
@@ -104,7 +234,22 @@ impl Permissions {
                     [] => (*command).to_string(),
                 }
             }
-            _ => "*".to_string(),
+            // Reads outside the workspace: allow that folder for the session.
+            Request::Read { paths } => match paths.first() {
+                Some(p) => {
+                    let dir = if p.is_dir() {
+                        p.as_path()
+                    } else {
+                        p.parent().unwrap_or(p)
+                    };
+                    format!(
+                        "{}*",
+                        dir.display().to_string().trim_end_matches('/').to_owned() + "/"
+                    )
+                }
+                None => "*".to_string(),
+            },
+            Request::Write { .. } => "*".to_string(),
         };
         self.session.push(Rule {
             tool: tool.to_string(),
@@ -151,7 +296,7 @@ impl Permissions {
         }
     }
 
-    fn decide_bash(&self, command: &str) -> Action {
+    fn decide_bash(&self, command: &str, workspace: &Path) -> Action {
         let parsed = parse_shell(command);
         let all = self.mode == Mode::AllowAll;
         if parsed.commands.is_empty() {
@@ -165,6 +310,9 @@ impl Permissions {
             } else if all {
                 Action::Allow
             } else if cmd.is_destructive() || parsed.pipes_into_shell {
+                Action::Ask
+            } else if !self.outside_paths(cmd, workspace).is_empty() {
+                // Outside the workspace asks every time; "always" must not widen to it.
                 Action::Ask
             } else if self.session_allows("bash", &subject) {
                 Action::Allow
@@ -242,6 +390,8 @@ pub struct SimpleCommand {
     /// `> file` / `>> file` to something other than /dev/null.
     pub writes_file: bool,
     pub has_env_assignment: bool,
+    /// Targets of `>`, `>>` and `<` redirects.
+    pub redirects: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -274,6 +424,7 @@ pub fn parse_shell(input: &str) -> Parsed {
                 if word != "/dev/null" && !word.starts_with('&') {
                     cur.writes_file = true;
                 }
+                cur.redirects.push(std::mem::take(word));
                 *pending_redirect = false;
             } else if cur.words.is_empty() && is_assignment(word) {
                 cur.has_env_assignment = true;
@@ -355,13 +506,19 @@ pub fn parse_shell(input: &str) -> Parsed {
             }
             '<' => {
                 flush_word(&mut word, &mut in_word, &mut cur, &mut pending_redirect);
-                // Input redirect: next word is a file to read; just skip it.
+                // Input redirect: the next word is a file to read.
                 i += 1;
                 while i < chars.len() && chars[i] == ' ' {
                     i += 1;
                 }
+                let mut target = String::new();
                 while i < chars.len() && !chars[i].is_whitespace() {
+                    target.push(chars[i]);
                     i += 1;
+                }
+                // `<<EOF` heredocs and `<<<` strings are not files.
+                if !target.starts_with('<') && !target.is_empty() {
+                    cur.redirects.push(target);
                 }
                 continue;
             }

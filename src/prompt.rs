@@ -22,19 +22,24 @@ const SUB: &str = "You are a sub-agent of tern. You received one self-contained 
 
 /// Instruction files picked up from the workspace (first match per directory).
 const INSTRUCTION_FILES: &[&str] = &["AGENTS.md", "CLAUDE.md"];
-const MAX_INSTRUCTION_CHARS: usize = 20_000;
 
-pub fn main_prompt(cwd: &Path) -> String {
+pub fn main_prompt(cwd: &Path, max_chars: usize) -> String {
     let mut p = String::from(BASE);
     p.push_str(&environment(cwd));
     let global = crate::paths::config_dir().join("AGENTS.md");
     if let Ok(text) = std::fs::read_to_string(&global) {
-        push_instructions(&mut p, &global.display().to_string(), &text);
+        push_instructions(
+            &mut p,
+            "User instructions",
+            &global.display().to_string(),
+            &text,
+            max_chars,
+        );
     }
     for name in INSTRUCTION_FILES {
         let path = cwd.join(name);
         if let Ok(text) = std::fs::read_to_string(&path) {
-            push_instructions(&mut p, name, &text);
+            push_instructions(&mut p, "Project instructions", name, &text, max_chars);
             break;
         }
     }
@@ -54,10 +59,16 @@ fn environment(cwd: &Path) -> String {
     )
 }
 
-fn push_instructions(p: &mut String, name: &str, text: &str) {
-    let text = crate::util::head_chars(text.trim(), MAX_INSTRUCTION_CHARS);
+fn push_instructions(p: &mut String, kind: &str, name: &str, text: &str, max_chars: usize) {
+    let full = text.trim();
+    let text = crate::util::head_chars(full, max_chars);
     if !text.is_empty() {
-        p.push_str(&format!("\nProject instructions from {name}:\n{text}\n"));
+        p.push_str(&format!("\n{kind} from {name}:\n{text}\n"));
+        if text.len() < full.len() {
+            p.push_str(&format!(
+                "[truncated at {max_chars} characters; raise max_instruction_chars in config.json]\n"
+            ));
+        }
     }
 }
 

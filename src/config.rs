@@ -23,6 +23,11 @@ pub struct Config {
     pub default_llm: String,
     pub mode: Mode,
     pub permissions: Vec<Rule>,
+    /// Folders outside the working directory that read/grep/glob and shell commands may
+    /// access without asking (`~` allowed). Everything else outside asks, except in allow-all.
+    pub read_paths: Vec<String>,
+    /// Cap per instruction file (~/.config/tern/AGENTS.md, ./AGENTS.md or ./CLAUDE.md).
+    pub max_instruction_chars: usize,
     /// Upper bound for a whole turn (all steps).
     pub turn_timeout_secs: u64,
     pub bash_timeout_secs: u64,
@@ -43,6 +48,8 @@ impl Default for Config {
             default_llm: String::new(),
             mode: Mode::Ask,
             permissions: Vec::new(),
+            read_paths: Vec::new(),
+            max_instruction_chars: 64_000,
             turn_timeout_secs: 3_600,
             bash_timeout_secs: 120,
             max_steps_per_turn: 200,
