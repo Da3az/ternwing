@@ -115,7 +115,7 @@ pub async fn run(agent: Agent, mut events: mpsc::UnboundedReceiver<Event>, resum
     };
 
     if crossterm::terminal::enable_raw_mode().is_err() {
-        eprintln!("tern: this terminal does not support raw mode; use -p for non-interactive use");
+        eprintln!("ternwing: this terminal does not support raw mode; use -p for non-interactive use");
         return 1;
     }
     let _ = crossterm::execute!(std::io::stdout(), crossterm::event::EnableBracketedPaste);
@@ -212,7 +212,7 @@ impl App {
             .unwrap_or_default();
         self.commit(
             &format!(
-                "tern {} · {} · mode {} · {cwd}",
+                "ternwing {} · {} · mode {} · {cwd}",
                 env!("CARGO_PKG_VERSION"),
                 self.model,
                 self.mode.name()

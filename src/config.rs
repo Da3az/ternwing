@@ -1,12 +1,12 @@
 //! Configuration.
 //!
-//! - `~/.config/tern/config.json`: tool settings (permissions, timeouts, limits, default LLM).
-//! - `~/.config/tern/llms/<name>.json`: one self-contained file per LLM (endpoint, model, key,
+//! - `~/.config/ternwing/config.json`: tool settings (permissions, timeouts, limits, default LLM).
+//! - `~/.config/ternwing/llms/<name>.json`: one self-contained file per LLM (endpoint, model, key,
 //!   limits, and every provider-specific request parameter under `params`).
 //!
 //! Both files accept `//` and `/* */` comments. Unknown keys are errors, so typos surface.
-//! Env overrides on top of the selected LLM: TERN_BASE_URL, TERN_MODEL, TERN_API_KEY.
-//! LLM selection: `-l NAME|PATH`, else TERN_LLM, else `default_llm`, else the only file in llms/.
+//! Env overrides on top of the selected LLM: TERNWING_BASE_URL, TERNWING_MODEL, TERNWING_API_KEY.
+//! LLM selection: `-l NAME|PATH`, else TERNWING_LLM, else `default_llm`, else the only file in llms/.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -19,14 +19,14 @@ use crate::permissions::{Mode, Rule};
 #[derive(Deserialize, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
-    /// LLM used when no `-l` / TERN_LLM is given: a file name in llms/ without `.json`.
+    /// LLM used when no `-l` / TERNWING_LLM is given: a file name in llms/ without `.json`.
     pub default_llm: String,
     pub mode: Mode,
     pub permissions: Vec<Rule>,
     /// Folders outside the working directory that read/grep/glob and shell commands may
     /// access without asking (`~` allowed). Everything else outside asks, except in allow-all.
     pub read_paths: Vec<String>,
-    /// Cap per instruction file (~/.config/tern/AGENTS.md, ./AGENTS.md or ./CLAUDE.md).
+    /// Cap per instruction file (~/.config/ternwing/AGENTS.md, ./AGENTS.md or ./CLAUDE.md).
     pub max_instruction_chars: usize,
     /// Upper bound for a whole turn (all steps).
     pub turn_timeout_secs: u64,
@@ -78,7 +78,7 @@ pub enum ReasoningHistory {
 #[derive(Deserialize, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Llm {
-    /// Free text shown by `tern llms`.
+    /// Free text shown by `ternwing llms`.
     pub description: String,
     /// OpenAI-compatible base URL, without the endpoint path.
     pub base_url: String,
@@ -139,7 +139,7 @@ impl Default for Llm {
     }
 }
 
-/// Body keys tern owns; setting them in `params` would break the agent loop.
+/// Body keys ternwing owns; setting them in `params` would break the agent loop.
 const RESERVED_PARAMS: [&str; 4] = ["model", "messages", "stream", "tools"];
 
 pub fn llms_dir() -> PathBuf {
@@ -250,14 +250,14 @@ impl Llm {
 
     /// Applies env overrides and resolves the API key.
     fn finish(&mut self) {
-        if let Ok(v) = std::env::var("TERN_BASE_URL") {
+        if let Ok(v) = std::env::var("TERNWING_BASE_URL") {
             self.base_url = v;
         }
-        if let Ok(v) = std::env::var("TERN_MODEL") {
+        if let Ok(v) = std::env::var("TERNWING_MODEL") {
             self.model = v;
         }
         self.base_url = self.base_url.trim_end_matches('/').to_string();
-        self.api_key = std::env::var("TERN_API_KEY")
+        self.api_key = std::env::var("TERNWING_API_KEY")
             .ok()
             .or_else(|| {
                 (!self.api_key_env.is_empty())
@@ -345,7 +345,7 @@ impl Llm {
         for key in RESERVED_PARAMS {
             if self.params.contains_key(key) {
                 return Err(format!(
-                    "{src}: params.{key} is set by tern itself; remove it"
+                    "{src}: params.{key} is set by ternwing itself; remove it"
                 ));
             }
         }
@@ -364,12 +364,12 @@ impl Llm {
     }
 }
 
-/// Picks the LLM name: explicit choice, then TERN_LLM, then `default_llm`, then the only file.
+/// Picks the LLM name: explicit choice, then TERNWING_LLM, then `default_llm`, then the only file.
 fn choose_llm(cfg: &Config, explicit: Option<&str>) -> Result<Option<String>, String> {
     if let Some(n) = explicit {
         return Ok(Some(n.to_string()));
     }
-    if let Ok(n) = std::env::var("TERN_LLM").map(|n| n.trim().to_string())
+    if let Ok(n) = std::env::var("TERNWING_LLM").map(|n| n.trim().to_string())
         && !n.is_empty()
     {
         return Ok(Some(n));
@@ -404,7 +404,7 @@ impl Config {
         let mut cfg = Config::load_tool()?;
         cfg.llm = match choose_llm(&cfg, llm)? {
             Some(name) => Llm::load(&name)?,
-            // No LLM files: env-only setup, e.g. TERN_BASE_URL=... TERN_MODEL=... tern
+            // No LLM files: env-only setup, e.g. TERNWING_BASE_URL=... TERNWING_MODEL=... ternwing
             None => Llm {
                 name: "env".into(),
                 api_key_env: "OPENAI_API_KEY".into(),
@@ -421,7 +421,7 @@ impl Config {
     pub fn validate(&self) -> Result<(), String> {
         if self.llm.name == "env" && self.llm.base_url.is_empty() && self.llm.model.is_empty() {
             return Err(format!(
-                "no LLM configured. Add a file to {} (see README), or set TERN_BASE_URL and TERN_MODEL",
+                "no LLM configured. Add a file to {} (see README), or set TERNWING_BASE_URL and TERNWING_MODEL",
                 llms_dir().display()
             ));
         }

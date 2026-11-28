@@ -1,1 +1,5 @@
 /target
+
+# Generated markdown; only the README is tracked
+*.md
+!/README.md

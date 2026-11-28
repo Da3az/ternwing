@@ -1,4 +1,4 @@
-# tern
+# ternwing
 
 A very lightweight terminal coding agent for OpenAI-compatible APIs (OpenAI, DeepSeek,
 OpenRouter, Ollama, LM Studio, …). One ~4 MB binary, ~5 MB RAM when idle, Linux.
@@ -9,7 +9,7 @@ selection and copy work as usual. Only the input box and status line at the bott
 ## Build
 
 ```sh
-cargo build --release                       # target/release/tern
+cargo build --release                       # target/release/ternwing
 # static binary:
 rustup target add x86_64-unknown-linux-musl
 CC_x86_64_unknown_linux_musl=gcc cargo build --release --target x86_64-unknown-linux-musl
@@ -17,7 +17,7 @@ CC_x86_64_unknown_linux_musl=gcc cargo build --release --target x86_64-unknown-l
 
 ## Configure
 
-Two kinds of files under `~/.config/tern/`, both JSON with `//` comments allowed. Unknown keys
+Two kinds of files under `~/.config/ternwing/`, both JSON with `//` comments allowed. Unknown keys
 are errors, so typos don't silently do nothing.
 
 **`llms/<name>.json`: one self-contained file per LLM.** Nothing is shared or inherited
@@ -47,7 +47,7 @@ between them:
 ```
 
 `params` takes any provider parameter (temperature, top_p, stop, thinking, …). Objects
-merge deeply, and `null` removes a key tern would send, e.g. `"stream_options": null`. tern
+merge deeply, and `null` removes a key ternwing would send, e.g. `"stream_options": null`. ternwing
 owns `model`, `messages`, `stream` and `tools`, and the max-tokens field comes from
 `max_output_tokens`.
 
@@ -59,31 +59,31 @@ tools and GLM preserved thinking both need `keep`.
 `subagent_max_steps` (40), `subagent_timeout_secs` (600), `subagent_max_concurrent` (3),
 `scrub_env` (extra env var names hidden from bash).
 
-**Choosing the LLM:** `-l NAME` (or `-l path/to/file.json`), else `TERN_LLM`, else
-`default_llm`, else the only file in `llms/`. `tern llms` lists them and shows whether each
+**Choosing the LLM:** `-l NAME` (or `-l path/to/file.json`), else `TERNWING_LLM`, else
+`default_llm`, else the only file in `llms/`. `ternwing llms` lists them and shows whether each
 key is set.
 
 **Per-run overrides:**
 - `-m ID` changes the model id.
 - `-s KEY=VALUE` (repeatable) sets one param. Dotted keys nest, and values parse as JSON,
-  else as a string. Example: `tern -l glm -s reasoning_effort=high -s thinking.clear_thinking=true`.
-- Env `TERN_BASE_URL`, `TERN_MODEL` and `TERN_API_KEY` override the selected file.
-- With no LLM files at all, `TERN_BASE_URL=http://localhost:11434/v1 TERN_MODEL=qwen3 tern`
+  else as a string. Example: `ternwing -l glm -s reasoning_effort=high -s thinking.clear_thinking=true`.
+- Env `TERNWING_BASE_URL`, `TERNWING_MODEL` and `TERNWING_API_KEY` override the selected file.
+- With no LLM files at all, `TERNWING_BASE_URL=http://localhost:11434/v1 TERNWING_MODEL=qwen3 ternwing`
   works on its own.
 
-Instructions are read from `~/.config/tern/AGENTS.md` (your global rules; a symlink to another
+Instructions are read from `~/.config/ternwing/AGENTS.md` (your global rules; a symlink to another
 file works) and from `AGENTS.md` (or `CLAUDE.md`) in the working directory.
 
 ## Use
 
 ```sh
-tern                       # interactive
-tern -p "explain src/main.rs"          # one prompt, prints the answer
-tern -p "..." --json       # JSON-lines events
-tern -c                    # continue the last session in this directory
-tern -r <id> / tern sessions
-tern --mode auto-edit      # ask | auto-edit | auto | allow-all
-tern --allow-all           # nothing asks
+ternwing                       # interactive
+ternwing -p "explain src/main.rs"          # one prompt, prints the answer
+ternwing -p "..." --json       # JSON-lines events
+ternwing -c                    # continue the last session in this directory
+ternwing -r <id> / ternwing sessions
+ternwing --mode auto-edit      # ask | auto-edit | auto | allow-all
+ternwing --allow-all           # nothing asks
 ```
 
 Keys: Enter send · Alt+Enter or Ctrl+J newline · Esc / Ctrl+C interrupt · Ctrl+D quit.
@@ -117,9 +117,9 @@ Changes made through `bash` are detected and reported, but cannot be restored.
 
 ## Data
 
-- Sessions: `~/.local/share/tern/sessions/*.jsonl` (append-only)
-- Checkpoints: `~/.local/share/tern/checkpoints/`
-- Large outputs and prompt dumps: `~/.cache/tern/spill/`
+- Sessions: `~/.local/share/ternwing/sessions/*.jsonl` (append-only)
+- Checkpoints: `~/.local/share/ternwing/checkpoints/`
+- Large outputs and prompt dumps: `~/.cache/ternwing/spill/`
 
 Nothing else is written, no telemetry, no network calls besides the configured API.
 

@@ -25,13 +25,13 @@ use tokio::sync::mpsc;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-const HELP: &str = "tern - a lightweight terminal coding agent
+const HELP: &str = "ternwing - a lightweight terminal coding agent
 
 USAGE:
-  tern [OPTIONS]                 interactive session
-  tern -p PROMPT [OPTIONS]       run one prompt non-interactively
-  tern sessions                  list saved sessions
-  tern llms                      list configured LLMs
+  ternwing [OPTIONS]                 interactive session
+  ternwing -p PROMPT [OPTIONS]       run one prompt non-interactively
+  ternwing sessions                  list saved sessions
+  ternwing llms                      list configured LLMs
 
 OPTIONS:
   -p, --print PROMPT   non-interactive: print the answer and exit
@@ -40,7 +40,7 @@ OPTIONS:
   -r, --resume ID      resume a session by id
       --mode MODE      ask (default) | auto-edit | auto | allow-all
       --allow-all      same as --mode allow-all: nothing asks (config ask/deny rules still apply)
-  -l, --llm NAME|PATH  LLM to use: ~/.config/tern/llms/NAME.json, or a file path
+  -l, --llm NAME|PATH  LLM to use: ~/.config/ternwing/llms/NAME.json, or a file path
   -m, --model ID       override the selected LLM's model id
   -s, --set KEY=VALUE  override one request parameter for this run (repeatable);
                        dotted keys nest, values parse as JSON else string:
@@ -49,9 +49,9 @@ OPTIONS:
   -h, --help
 
 CONFIG:
-  ~/.config/tern/config.json       tool settings (default_llm, mode, permissions, limits)
-  ~/.config/tern/llms/NAME.json    one file per LLM (base_url, model, api_key_env, params)
-  env: TERN_LLM, TERN_BASE_URL, TERN_MODEL, TERN_API_KEY";
+  ~/.config/ternwing/config.json       tool settings (default_llm, mode, permissions, limits)
+  ~/.config/ternwing/llms/NAME.json    one file per LLM (base_url, model, api_key_env, params)
+  env: TERNWING_LLM, TERNWING_BASE_URL, TERNWING_MODEL, TERNWING_API_KEY";
 
 #[derive(Default)]
 struct Cli {
@@ -77,7 +77,7 @@ fn parse_args() -> Command {
     match try_parse_args() {
         Ok(c) => c,
         Err(msg) => {
-            eprintln!("tern: {msg} (try --help)");
+            eprintln!("ternwing: {msg} (try --help)");
             Command::Exit(ExitCode::from(2))
         }
     }
@@ -90,7 +90,7 @@ fn try_parse_args() -> Result<Command, String> {
     while let Ok(arg) = value("") {
         match arg.as_str() {
             "-V" | "--version" => {
-                println!("tern {VERSION}");
+                println!("ternwing {VERSION}");
                 return Ok(Command::Exit(ExitCode::SUCCESS));
             }
             "-h" | "--help" => {
@@ -142,7 +142,7 @@ fn list_llms() -> ExitCode {
     let default = match Config::load_tool() {
         Ok(c) => c.default_llm,
         Err(e) => {
-            eprintln!("tern: config error: {e}");
+            eprintln!("ternwing: config error: {e}");
             return ExitCode::from(2);
         }
     };
@@ -245,7 +245,7 @@ fn main() -> ExitCode {
     let mut cfg = match Config::load(cli.llm.as_deref(), &cli.sets) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("tern: config error: {e}");
+            eprintln!("ternwing: config error: {e}");
             return ExitCode::from(2);
         }
     };
@@ -253,13 +253,13 @@ fn main() -> ExitCode {
         cfg.llm.model = m.clone();
     }
     if let Err(e) = cfg.validate() {
-        eprintln!("tern: {e}");
+        eprintln!("ternwing: {e}");
         return ExitCode::from(2);
     }
     let cwd = match std::env::current_dir() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("tern: cannot read current directory: {e}");
+            eprintln!("ternwing: cannot read current directory: {e}");
             return ExitCode::from(1);
         }
     };
@@ -268,7 +268,7 @@ fn main() -> ExitCode {
         match session::list().into_iter().find(|s| s.cwd == here) {
             Some(s) => Some(s.id),
             None => {
-                eprintln!("tern: no previous session in this directory");
+                eprintln!("ternwing: no previous session in this directory");
                 return ExitCode::from(1);
             }
         }
@@ -284,7 +284,7 @@ fn main() -> ExitCode {
     {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("tern: runtime: {e}");
+            eprintln!("ternwing: runtime: {e}");
             return ExitCode::from(1);
         }
     };
@@ -293,7 +293,7 @@ fn main() -> ExitCode {
     let agent = match build_agent(cfg.clone(), &cwd, mode, resume.as_deref(), interactive, tx) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("tern: {e}");
+            eprintln!("ternwing: {e}");
             return ExitCode::from(1);
         }
     };

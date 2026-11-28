@@ -11,7 +11,7 @@ MAX_IDLE_RSS_KB=$((20 * 1024)) # 20 MB
 STARTUP_RUNS=20
 IDLE_SECONDS=2
 
-BIN=target/release/tern
+BIN=target/release/ternwing
 
 if [[ "${1:-}" != "--no-build" ]]; then
     cargo build --release --quiet
@@ -28,7 +28,7 @@ report() { # name value limit unit
 size=$(stat -c %s "$BIN")
 report "binary" "$size" "$MAX_BINARY_BYTES" "B"
 
-# Startup: average wall time of `tern --version`
+# Startup: average wall time of `ternwing --version`
 start=$(date +%s%N)
 for ((i = 0; i < STARTUP_RUNS; i++)); do "$BIN" --version >/dev/null; done
 end=$(date +%s%N)

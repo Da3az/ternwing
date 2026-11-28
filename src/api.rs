@@ -85,7 +85,7 @@ impl Client {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(llm.connect_timeout_secs.max(1)))
-            .user_agent(concat!("tern/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("ternwing/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|e| format!("http client: {e}"))?;
         Ok(Client {

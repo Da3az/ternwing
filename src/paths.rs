@@ -1,4 +1,4 @@
-//! XDG base directories. tern never writes anywhere else (and never touches dotfiles).
+//! XDG base directories. ternwing never writes anywhere else (and never touches dotfiles).
 
 use std::path::PathBuf;
 
@@ -13,7 +13,7 @@ fn xdg(var: &str, fallback: &str) -> PathBuf {
         Some(v) if !v.is_empty() => PathBuf::from(v),
         _ => home().join(fallback),
     }
-    .join("tern")
+    .join("ternwing")
 }
 
 pub fn config_dir() -> PathBuf {

@@ -1,4 +1,4 @@
-//! Non-interactive mode: `tern -p "prompt"`. Text goes to stdout, activity to stderr.
+//! Non-interactive mode: `ternwing -p "prompt"`. Text goes to stdout, activity to stderr.
 //! With `--json`, every event is one JSON line on stdout.
 
 use std::io::Write;
