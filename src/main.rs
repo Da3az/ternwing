@@ -31,6 +31,7 @@ USAGE:
   tern [OPTIONS]                 interactive session
   tern -p PROMPT [OPTIONS]       run one prompt non-interactively
   tern sessions                  list saved sessions
+  tern llms                      list configured LLMs
 
 OPTIONS:
   -p, --print PROMPT   non-interactive: print the answer and exit
@@ -38,13 +39,18 @@ OPTIONS:
   -c, --continue       resume the latest session started in this directory
   -r, --resume ID      resume a session by id
       --mode MODE      ask (default) | auto-edit | auto
-  -m, --model NAME     override the configured model
+  -l, --llm NAME|PATH  LLM to use: ~/.config/tern/llms/NAME.json, or a file path
+  -m, --model ID       override the selected LLM's model id
+  -s, --set KEY=VALUE  override one request parameter for this run (repeatable);
+                       dotted keys nest, values parse as JSON else string:
+                       -s reasoning_effort=max -s thinking.type=disabled
   -V, --version
   -h, --help
 
 CONFIG:
-  ~/.config/tern/config.json  (base_url, model, api_key_env, context_window, ...)
-  env: TERN_BASE_URL, TERN_MODEL, TERN_API_KEY (or OPENAI_API_KEY)";
+  ~/.config/tern/config.json       tool settings (default_llm, mode, permissions, limits)
+  ~/.config/tern/llms/NAME.json    one file per LLM (base_url, model, api_key_env, params)
+  env: TERN_LLM, TERN_BASE_URL, TERN_MODEL, TERN_API_KEY";
 
 #[derive(Default)]
 struct Cli {
@@ -54,12 +60,15 @@ struct Cli {
     resume: Option<String>,
     mode: Option<Mode>,
     model: Option<String>,
+    llm: Option<String>,
+    sets: Vec<String>,
     idle_probe: bool,
 }
 
 enum Command {
     Run(Cli),
     Sessions,
+    Llms,
     Exit(ExitCode),
 }
 
@@ -88,6 +97,9 @@ fn try_parse_args() -> Result<Command, String> {
                 return Ok(Command::Exit(ExitCode::SUCCESS));
             }
             "sessions" => return Ok(Command::Sessions),
+            "llms" => return Ok(Command::Llms),
+            "-l" | "--llm" => cli.llm = Some(value("--llm")?),
+            "-s" | "--set" => cli.sets.push(value("--set")?),
             "-p" | "--print" => cli.print = Some(value("--print")?),
             "--json" => cli.json = true,
             "-c" | "--continue" => cli.cont = true,
@@ -125,6 +137,49 @@ fn list_sessions() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn list_llms() -> ExitCode {
+    let default = match Config::load_tool() {
+        Ok(c) => c.default_llm,
+        Err(e) => {
+            eprintln!("tern: config error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let names = config::llm_names();
+    if names.is_empty() {
+        println!("no LLMs in {}", config::llms_dir().display());
+    }
+    for name in names {
+        let mark = if name == default { "*" } else { " " };
+        match config::Llm::load(&name) {
+            Ok(l) => {
+                let key = if l.api_key_env.is_empty() {
+                    "no key".to_string()
+                } else if std::env::var(&l.api_key_env).is_ok_and(|v| !v.is_empty()) {
+                    format!("{} set", l.api_key_env)
+                } else {
+                    format!("{} MISSING", l.api_key_env)
+                };
+                let problem = l
+                    .validate()
+                    .err()
+                    .map(|e| format!("  ! {e}"))
+                    .unwrap_or_default();
+                println!(
+                    "{mark} {name:<14} {:<22} {}  [{key}]{problem}",
+                    l.model,
+                    l.url()
+                );
+                if !l.description.is_empty() {
+                    println!("  {:<14} {}", "", l.description);
+                }
+            }
+            Err(e) => println!("{mark} {name:<14} ! {e}"),
+        }
+    }
+    ExitCode::SUCCESS
+}
+
 /// Builds an agent, optionally resuming a session.
 pub fn build_agent(
     cfg: Arc<Config>,
@@ -134,13 +189,13 @@ pub fn build_agent(
     interactive: bool,
     events: events::Events,
 ) -> Result<Agent, String> {
-    let client = api::Client::new(&cfg)?;
+    let client = api::Client::new(&cfg.llm)?;
     let (session, replayed) = match resume {
         Some(id) => {
             let (s, r) = session::Session::open(id)?;
             (s, Some(r))
         }
-        None => (session::Session::create(cwd, &cfg.model, None), None),
+        None => (session::Session::create(cwd, &cfg.llm.model, None), None),
     };
     let ctx = Arc::new(tools::ToolCtx {
         cwd: cwd.to_path_buf(),
@@ -169,6 +224,7 @@ fn main() -> ExitCode {
     let cli = match parse_args() {
         Command::Run(cli) => cli,
         Command::Sessions => return list_sessions(),
+        Command::Llms => return list_llms(),
         Command::Exit(code) => return code,
     };
     if cli.idle_probe {
@@ -176,7 +232,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let mut cfg = match Config::load() {
+    let mut cfg = match Config::load(cli.llm.as_deref(), &cli.sets) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("tern: config error: {e}");
@@ -184,7 +240,7 @@ fn main() -> ExitCode {
         }
     };
     if let Some(m) = &cli.model {
-        cfg.model = m.clone();
+        cfg.llm.model = m.clone();
     }
     if let Err(e) = cfg.validate() {
         eprintln!("tern: {e}");

@@ -17,31 +17,59 @@ CC_x86_64_unknown_linux_musl=gcc cargo build --release --target x86_64-unknown-l
 
 ## Configure
 
-`~/.config/tern/config.json` (every key is optional except a model):
+Two kinds of files under `~/.config/tern/`, both JSON with `//` comments allowed. Unknown keys
+are errors, so typos don't silently do nothing.
 
-```json
+**`llms/<name>.json`: one self-contained file per LLM.** Nothing is shared or inherited
+between them:
+
+```jsonc
 {
-  "base_url": "https://api.openai.com/v1",
-  "model": "your-model-name",
-  "api_key_env": "OPENAI_API_KEY",
-  "context_window": 128000,
-  "max_output_tokens": 8192,
-  "max_tokens_field": "max_tokens",
-  "mode": "ask",
-  "permissions": [
-    { "tool": "bash", "pattern": "cargo *", "action": "allow" },
-    { "tool": "bash", "pattern": "git diff*", "action": "allow" }
-  ]
+  "description": "DeepSeek V4.1 Flash, thinking on",
+  "base_url": "https://api.deepseek.com",
+  "endpoint": "/chat/completions",          // default
+  "model": "deepseek-flash",
+  "api_key_env": "DEEPSEEK_API_KEY",        // env var NAME; "" = no key (local servers)
+  "headers": { "X-Org": "${MY_ORG}" },      // extra headers, ${VAR} expands from env
+  "context_window": 1000000,
+  "max_output_tokens": 65536,
+  "max_tokens_field": "max_tokens",         // or "max_completion_tokens"
+  "params": {                               // merged into every request body as-is
+    "thinking": { "type": "enabled" },
+    "reasoning_effort": "high"
+  },
+  "reasoning_history": "keep",              // keep | current-turn | drop
+  "stream_usage": true,                     // send stream_options.include_usage
+  "connect_timeout_secs": 15,
+  "idle_timeout_secs": 180,
+  "max_retries": 4
 }
 ```
 
-Env overrides: `TERN_BASE_URL`, `TERN_MODEL`, `TERN_API_KEY`. Local servers can skip the key,
-e.g. `TERN_BASE_URL=http://localhost:11434/v1 TERN_MODEL=qwen3 tern`.
+`params` takes any provider parameter (temperature, top_p, stop, thinking, …). Objects
+merge deeply, and `null` removes a key tern would send, e.g. `"stream_options": null`. tern
+owns `model`, `messages`, `stream` and `tools`, and the max-tokens field comes from
+`max_output_tokens`.
 
-Other keys: `idle_timeout_secs` (180), `turn_timeout_secs` (3600), `bash_timeout_secs` (120),
-`max_steps_per_turn` (200), `subagent_max_steps` (40), `subagent_timeout_secs` (600),
-`subagent_max_concurrent` (3), `scrub_env` (extra env var names hidden from bash),
-`temperature`. Use `"max_tokens_field": "max_completion_tokens"` for providers that need it.
+`reasoning_history` controls which earlier `reasoning_content` is sent back. DeepSeek with
+tools and GLM preserved thinking both need `keep`.
+
+**`config.json`: tool settings only.** `default_llm`, `mode`, `permissions`,
+`turn_timeout_secs` (3600), `bash_timeout_secs` (120), `max_steps_per_turn` (200),
+`subagent_max_steps` (40), `subagent_timeout_secs` (600), `subagent_max_concurrent` (3),
+`scrub_env` (extra env var names hidden from bash).
+
+**Choosing the LLM:** `-l NAME` (or `-l path/to/file.json`), else `TERN_LLM`, else
+`default_llm`, else the only file in `llms/`. `tern llms` lists them and shows whether each
+key is set.
+
+**Per-run overrides:**
+- `-m ID` changes the model id.
+- `-s KEY=VALUE` (repeatable) sets one param. Dotted keys nest, and values parse as JSON,
+  else as a string. Example: `tern -l glm -s reasoning_effort=high -s thinking.clear_thinking=true`.
+- Env `TERN_BASE_URL`, `TERN_MODEL` and `TERN_API_KEY` override the selected file.
+- With no LLM files at all, `TERN_BASE_URL=http://localhost:11434/v1 TERN_MODEL=qwen3 tern`
+  works on its own.
 
 Project instructions are read from `AGENTS.md` (or `CLAUDE.md`) in the working directory and
 `~/.config/tern/AGENTS.md`.

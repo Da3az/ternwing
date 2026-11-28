@@ -89,7 +89,7 @@ pub async fn run(agent: Agent, mut events: mpsc::UnboundedReceiver<Event>, resum
     let mut app = App {
         model: agent.client.model().to_string(),
         mode: agent.perms.lock().map(|p| p.mode).unwrap_or(Mode::Ask),
-        window: agent.cfg.context_window,
+        window: agent.cfg.llm.context_window,
         used: agent.estimate_tokens(),
         agent: Some(agent),
         job: None,

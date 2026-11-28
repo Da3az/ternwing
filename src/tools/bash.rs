@@ -19,7 +19,7 @@ fn is_secret(name: &str, ctx: &ToolCtx) -> bool {
     ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL"]
         .iter()
         .any(|s| upper.contains(s))
-        || name == ctx.cfg.api_key_env
+        || name == ctx.cfg.llm.api_key_env
         || ctx.cfg.scrub_env.iter().any(|s| s == name)
 }
 

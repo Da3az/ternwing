@@ -5,16 +5,21 @@
 
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::cancel::Cancel;
-use crate::config::Config;
+use std::sync::Arc;
+
+use crate::config::{Llm, ReasoningHistory};
 use crate::message::{FunctionCall, Message, Role, ToolCall};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Usage {
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
+    /// Prompt tokens served from the provider's cache.
+    pub cached_tokens: u64,
+    pub reasoning_tokens: u64,
 }
 
 pub enum Delta<'a> {
@@ -52,33 +57,44 @@ impl std::fmt::Display for ApiError {
 #[derive(Clone)]
 pub struct Client {
     http: reqwest::Client,
+    llm: Arc<Llm>,
     url: String,
-    key: Option<String>,
+    headers: Vec<(String, String)>,
     model: String,
-    max_tokens_field: String,
-    max_output_tokens: u64,
-    temperature: Option<f32>,
     idle_timeout: Duration,
 }
 
+/// Merges `src` into `dst`: objects merge recursively, `null` removes the key.
+fn merge(dst: &mut Map<String, Value>, src: &Map<String, Value>) {
+    for (k, v) in src {
+        match (dst.get_mut(k), v) {
+            (_, Value::Null) => {
+                dst.remove(k);
+            }
+            (Some(Value::Object(d)), Value::Object(s)) => merge(d, s),
+            _ => {
+                dst.insert(k.clone(), v.clone());
+            }
+        }
+    }
+}
+
 impl Client {
-    pub fn new(cfg: &Config) -> Result<Client, String> {
+    pub fn new(llm: &Llm) -> Result<Client, String> {
         // reqwest is built without a default crypto provider; install ring once.
         let _ = rustls::crypto::ring::default_provider().install_default();
         let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(15))
+            .connect_timeout(Duration::from_secs(llm.connect_timeout_secs.max(1)))
             .user_agent(concat!("tern/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|e| format!("http client: {e}"))?;
         Ok(Client {
             http,
-            url: format!("{}/chat/completions", cfg.base_url),
-            key: cfg.api_key.clone(),
-            model: cfg.model.clone(),
-            max_tokens_field: cfg.max_tokens_field.clone(),
-            max_output_tokens: cfg.max_output_tokens,
-            temperature: cfg.temperature,
-            idle_timeout: Duration::from_secs(cfg.idle_timeout_secs.max(5)),
+            url: llm.url(),
+            headers: llm.resolved_headers()?,
+            model: llm.model.clone(),
+            idle_timeout: Duration::from_secs(llm.idle_timeout_secs.max(5)),
+            llm: Arc::new(llm.clone()),
         })
     }
 
@@ -86,25 +102,50 @@ impl Client {
         &self.model
     }
 
+    pub fn llm(&self) -> &Llm {
+        &self.llm
+    }
+
     pub fn set_model(&mut self, model: &str) {
         self.model = model.to_string();
     }
 
+    fn messages_json(&self, messages: &[Message]) -> Value {
+        let mut list = json!(messages);
+        let history = self.llm.reasoning_history;
+        if history == ReasoningHistory::Keep {
+            return list;
+        }
+        let Some(items) = list.as_array_mut() else {
+            return list;
+        };
+        let current_turn = items.iter().rposition(|m| m["role"] == "user").unwrap_or(0);
+        for (i, m) in items.iter_mut().enumerate() {
+            let strip = history == ReasoningHistory::Drop || i < current_turn;
+            if strip && let Some(obj) = m.as_object_mut() {
+                obj.remove("reasoning_content");
+            }
+        }
+        list
+    }
+
     fn body(&self, messages: &[Message], tools: &[Value]) -> Value {
-        let mut body = json!({
-            "model": self.model,
-            "messages": messages,
-            "stream": true,
-            "stream_options": { "include_usage": true },
-        });
-        body[self.max_tokens_field.as_str()] = json!(self.max_output_tokens);
+        let mut body = Map::new();
+        body.insert("model".into(), json!(self.model));
+        body.insert("messages".into(), self.messages_json(messages));
+        body.insert("stream".into(), json!(true));
+        if self.llm.stream_usage {
+            body.insert("stream_options".into(), json!({ "include_usage": true }));
+        }
+        body.insert(
+            self.llm.max_tokens_field.clone(),
+            json!(self.llm.max_output_tokens),
+        );
         if !tools.is_empty() {
-            body["tools"] = json!(tools);
+            body.insert("tools".into(), json!(tools));
         }
-        if let Some(t) = self.temperature {
-            body["temperature"] = json!(t);
-        }
-        body
+        merge(&mut body, &self.llm.params);
+        Value::Object(body)
     }
 
     /// Streams one completion. `on_delta` receives text/reasoning fragments as they arrive.
@@ -155,13 +196,13 @@ impl Client {
         body: Vec<u8>,
         cancel: &Cancel,
     ) -> Result<reqwest::Response, ApiError> {
-        const ATTEMPTS: u32 = 5;
+        let attempts = self.llm.max_retries + 1;
         let mut last_err = ApiError::Network("no attempt made".into());
-        for attempt in 0..ATTEMPTS {
+        for attempt in 0..attempts {
             if attempt > 0 {
                 let wait = match &last_err {
-                    ApiError::Http(429, _) => Duration::from_secs(2u64.pow(attempt + 1)),
-                    _ => Duration::from_secs(2u64.pow(attempt)),
+                    ApiError::Http(429, _) => Duration::from_secs(2u64.pow((attempt + 1).min(6))),
+                    _ => Duration::from_secs(2u64.pow(attempt.min(6))),
                 };
                 tokio::select! {
                     _ = cancel.cancelled() => return Err(ApiError::Cancelled),
@@ -173,7 +214,10 @@ impl Client {
                 .post(&self.url)
                 .header("content-type", "application/json")
                 .body(body.clone());
-            if let Some(key) = &self.key {
+            for (k, v) in &self.headers {
+                req = req.header(k.as_str(), v.as_str());
+            }
+            if let Some(key) = &self.llm.api_key {
                 req = req.bearer_auth(key);
             }
             let sent = tokio::select! {
@@ -235,6 +279,14 @@ impl Accumulator {
             self.usage = Some(Usage {
                 prompt_tokens: u["prompt_tokens"].as_u64().unwrap_or(0),
                 completion_tokens: u["completion_tokens"].as_u64().unwrap_or(0),
+                // DeepSeek: prompt_cache_hit_tokens; OpenAI/GLM: prompt_tokens_details.cached_tokens
+                cached_tokens: u["prompt_cache_hit_tokens"]
+                    .as_u64()
+                    .or_else(|| u["prompt_tokens_details"]["cached_tokens"].as_u64())
+                    .unwrap_or(0),
+                reasoning_tokens: u["completion_tokens_details"]["reasoning_tokens"]
+                    .as_u64()
+                    .unwrap_or(0),
             });
         }
         let Some(choice) = v["choices"].get(0) else {

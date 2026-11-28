@@ -52,6 +52,8 @@ pub struct Agent {
     redo: Vec<RedoEntry>,
     /// (prompt tokens reported by the API, message chars at that moment)
     last_usage: Option<(u64, usize)>,
+    /// Token counts reported by the provider for the last request.
+    pub last_api_usage: Option<Usage>,
     last_call: Option<(String, String, usize)>,
     /// Some(label) for sub-agents.
     sub_label: Option<String>,
@@ -96,6 +98,7 @@ impl Agent {
             next_turn_id,
             redo: Vec::new(),
             last_usage: None,
+            last_api_usage: None,
             last_call: None,
             sub_label: None,
             task_counter: Arc::new(AtomicUsize::new(0)),
@@ -174,17 +177,32 @@ impl Agent {
             }
         }
         let est = self.estimate_tokens();
+        let llm = self.client.llm();
+        let source = llm
+            .source
+            .as_ref()
+            .map_or_else(|| "env".to_string(), |p| p.display().to_string());
+        let last = self.last_api_usage.map_or_else(
+            || "last request: no usage reported yet".to_string(),
+            |u| {
+                format!(
+                    "last request: prompt {} (cached {}) · output {} (reasoning {})",
+                    u.prompt_tokens, u.cached_tokens, u.completion_tokens, u.reasoning_tokens
+                )
+            },
+        );
         vec![
+            format!("llm {} ({source}) · {}", llm.name, llm.url()),
             format!(
                 "model {} · window {} · budget {} (window − max output − margin)",
                 self.client.model(),
-                self.cfg.context_window,
+                self.cfg.llm.context_window,
                 self.cfg.prompt_budget()
             ),
             format!(
                 "estimated prompt: ~{} tokens ({}%)",
                 est,
-                est * 100 / self.cfg.context_window.max(1)
+                est * 100 / self.cfg.llm.context_window.max(1)
             ),
             format!("  system prompt  ~{} tokens", estimate_tokens(system)),
             format!(
@@ -194,6 +212,7 @@ impl Agent {
             format!("  user           ~{} tokens", estimate_tokens(user)),
             format!("  assistant      ~{} tokens", estimate_tokens(assistant)),
             format!("  tool results   ~{} tokens", estimate_tokens(tool)),
+            last,
             format!(
                 "messages {} · turns {}",
                 self.messages.len() - 1,
@@ -279,7 +298,7 @@ impl Agent {
             self.push(msg, None);
             self.emit(Event::Usage {
                 used: self.estimate_tokens(),
-                window: self.cfg.context_window,
+                window: self.cfg.llm.context_window,
             });
 
             if calls.is_empty() {
@@ -312,6 +331,9 @@ impl Agent {
     }
 
     fn record_usage(&mut self, usage: Option<Usage>, chars_before: usize) {
+        if usage.is_some() {
+            self.last_api_usage = usage;
+        }
         if let Some(u) = usage.filter(|u| u.prompt_tokens > 0) {
             // The prompt covered everything before the new assistant message.
             self.last_usage = Some((u.prompt_tokens, chars_before));
