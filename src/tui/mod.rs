@@ -33,7 +33,7 @@ const HELP: &[&str] = &[
     "/context     what fills the context window",
     "/prompt      write the exact system prompt + tool schemas to a file",
     "/compact     summarize older turns now",
-    "/mode [m]    show or set permissions: ask | auto-edit | auto",
+    "/mode [m]    show or set permissions: ask | auto-edit | auto | allow-all",
     "/model [m]   show or set the model",
     "/clear       start a new session",
     "/quit        exit",
@@ -796,7 +796,7 @@ impl App {
             "/mode" => {
                 if arg.is_empty() {
                     self.notice(&format!(
-                        "mode: {} (ask | auto-edit | auto)",
+                        "mode: {} (ask | auto-edit | auto | allow-all)",
                         self.mode.name()
                     ));
                 } else if let Some(m) = Mode::parse(arg) {
@@ -808,7 +808,7 @@ impl App {
                     self.mode = m;
                     self.notice(&format!("mode set to {}", m.name()));
                 } else {
-                    self.error("unknown mode (ask | auto-edit | auto)");
+                    self.error("unknown mode (ask | auto-edit | auto | allow-all)");
                 }
             }
             "/model" => {

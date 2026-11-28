@@ -82,7 +82,8 @@ tern -p "explain src/main.rs"          # one prompt, prints the answer
 tern -p "..." --json       # JSON-lines events
 tern -c                    # continue the last session in this directory
 tern -r <id> / tern sessions
-tern --mode auto-edit      # ask | auto-edit | auto
+tern --mode auto-edit      # ask | auto-edit | auto | allow-all
+tern --allow-all           # nothing asks
 ```
 
 Keys: Enter send · Alt+Enter or Ctrl+J newline · Esc / Ctrl+C interrupt · Ctrl+D quit.
@@ -95,7 +96,10 @@ Commands: `/undo` `/redo` `/rewind [N]` `/context` `/prompt` `/compact` `/mode` 
 - `auto-edit`: edits inside the working directory also run without asking.
 - `auto`: everything runs, except destructive commands (`rm -rf`, `sudo`, `git push --force`,
   `git reset --hard`, `… | sh`, …) and writes outside the working directory, which always ask.
-- Command substitution (`$(…)`, backticks), `eval` and friends always ask.
+- `allow-all`: nothing asks, including destructive commands and writes outside the working
+  directory. Only explicit `ask` / `deny` rules in config still apply, e.g.
+  `{ "tool": "bash", "pattern": "git push*", "action": "ask" }`.
+- Command substitution (`$(…)`, backticks), `eval` and friends ask, except in `allow-all`.
 - Config rules (`allow` / `ask` / `deny`, `*` and `?` wildcards) are checked in order; the
   last match wins. "Always" in a prompt adds a rule for the rest of the session.
 

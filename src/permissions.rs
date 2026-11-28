@@ -17,6 +17,8 @@ pub enum Mode {
     AutoEdit,
     /// Everything is free except destructive commands and writes outside the workspace.
     Auto,
+    /// Everything is free. Only explicit `ask` / `deny` rules from config still apply.
+    AllowAll,
 }
 
 impl Mode {
@@ -25,6 +27,7 @@ impl Mode {
             "ask" => Some(Mode::Ask),
             "auto-edit" => Some(Mode::AutoEdit),
             "auto" => Some(Mode::Auto),
+            "allow-all" => Some(Mode::AllowAll),
             _ => None,
         }
     }
@@ -34,6 +37,7 @@ impl Mode {
             Mode::Ask => "ask",
             Mode::AutoEdit => "auto-edit",
             Mode::Auto => "auto",
+            Mode::AllowAll => "allow-all",
         }
     }
 }
@@ -131,6 +135,9 @@ impl Permissions {
         if let Some(a) = self.rule_for(tool, &subject) {
             return a;
         }
+        if self.mode == Mode::AllowAll {
+            return Action::Allow;
+        }
         let inside = path.starts_with(workspace);
         if !inside {
             return Action::Ask;
@@ -140,27 +147,30 @@ impl Permissions {
         }
         match self.mode {
             Mode::Ask => Action::Ask,
-            Mode::AutoEdit | Mode::Auto => Action::Allow,
+            Mode::AutoEdit | Mode::Auto | Mode::AllowAll => Action::Allow,
         }
     }
 
     fn decide_bash(&self, command: &str) -> Action {
         let parsed = parse_shell(command);
+        let all = self.mode == Mode::AllowAll;
         if parsed.commands.is_empty() {
-            return Action::Ask;
+            return if all { Action::Allow } else { Action::Ask };
         }
         let mut worst = Action::Allow;
         for cmd in &parsed.commands {
             let subject = cmd.words.join(" ");
             let a = if let Some(a) = self.rule_for("bash", &subject) {
                 a
+            } else if all {
+                Action::Allow
             } else if cmd.is_destructive() || parsed.pipes_into_shell {
                 Action::Ask
             } else if self.session_allows("bash", &subject) {
                 Action::Allow
             } else {
                 match self.mode {
-                    Mode::Auto => Action::Allow,
+                    Mode::Auto | Mode::AllowAll => Action::Allow,
                     Mode::Ask | Mode::AutoEdit => {
                         if cmd.is_read_only() && !cmd.writes_file {
                             Action::Allow
@@ -172,7 +182,7 @@ impl Permissions {
             };
             worst = worst.max(a);
         }
-        if parsed.opaque && worst == Action::Allow {
+        if parsed.opaque && worst == Action::Allow && !all {
             // Command substitution / process substitution / eval can hide anything.
             worst = Action::Ask;
         }

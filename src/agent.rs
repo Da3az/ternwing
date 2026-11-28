@@ -441,7 +441,7 @@ impl Agent {
             Action::Allow => Ok(()),
             Action::Deny => Err("denied by a permission rule".into()),
             Action::Ask if !self.interactive => Err(
-                "needs approval, which is unavailable in non-interactive mode (rerun with --mode auto or add an allow rule)".into(),
+                "needs approval, which is unavailable in non-interactive mode (rerun with --mode auto or --allow-all, or add an allow rule)".into(),
             ),
             Action::Ask => {
                 let (tx, rx) = oneshot::channel();

@@ -38,7 +38,8 @@ OPTIONS:
       --json           with -p: emit JSON lines
   -c, --continue       resume the latest session started in this directory
   -r, --resume ID      resume a session by id
-      --mode MODE      ask (default) | auto-edit | auto
+      --mode MODE      ask (default) | auto-edit | auto | allow-all
+      --allow-all      same as --mode allow-all: nothing asks (config ask/deny rules still apply)
   -l, --llm NAME|PATH  LLM to use: ~/.config/tern/llms/NAME.json, or a file path
   -m, --model ID       override the selected LLM's model id
   -s, --set KEY=VALUE  override one request parameter for this run (repeatable);
@@ -105,12 +106,12 @@ fn try_parse_args() -> Result<Command, String> {
             "-c" | "--continue" => cli.cont = true,
             "-r" | "--resume" => cli.resume = Some(value("--resume")?),
             "-m" | "--model" => cli.model = Some(value("--model")?),
+            "--allow-all" => cli.mode = Some(Mode::AllowAll),
             "--mode" => {
                 let v = value("--mode")?;
-                cli.mode = Some(
-                    Mode::parse(&v)
-                        .ok_or_else(|| format!("unknown mode '{v}' (ask | auto-edit | auto)"))?,
-                );
+                cli.mode = Some(Mode::parse(&v).ok_or_else(|| {
+                    format!("unknown mode '{v}' (ask | auto-edit | auto | allow-all)")
+                })?);
             }
             // Hidden: blocks until stdin closes, so scripts/budget.sh can sample baseline RSS.
             "--idle-probe" => cli.idle_probe = true,
